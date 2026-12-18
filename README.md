@@ -1,6 +1,6 @@
 # Xploit
 
-<img width="839" height="641" alt="Screenshot 2026-12-18 100608" src="https://github.com/user-attachments/assets/b75b1c3b-7331-4a76-9f32-d10d7c5d415c" />
+<img width="841" height="722" alt="Screenshot 2026-12-18 105440" src="https://github.com/user-attachments/assets/147f31ae-045b-4e30-8dea-dcb3bb6946fd" />
 
 Maps a technology and version, a CVE ID, or a common vulnerability name to publicly known exploits. Stop wasting time looking for exploits and streamline your testing workflow with `Xploit`
 
