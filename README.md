@@ -73,6 +73,18 @@ The input type is auto-detected by default. Pin it with one of these, combined w
 | `-n` | a common name | Vulners (needs a key) |
 | `-t` | tech and version | CVE database |
 
+## Capping the number of results
+
+By default, resolve mode (`-r`) prints the 2 best-matching CVEs, and the other modes work through every CVE the lookup returned, up to `CVE_MAX`. Pass `-l N` to set your own ceiling on how many CVE results the tool acts on. `N` has to be 2 or more, since 2 is the resolve default and the smallest set worth keeping.
+
+```
+xploit -r -l 5 "spring4shell"      # show the top 5 resolved CVEs instead of 2
+xploit -s -t -l 20 "apache 2.4"    # check only the 20 newest matching CVEs
+xploit -d -n -l 10 "Log4Shell"     # describe at most 10 of the resolved CVEs
+```
+
+In `-s` and `-m` the cap trims the CVE list before each entry is checked against ExploitDB or Metasploit, so it bounds the work a broad query sets off. It leaves the direct keyword search alone, because that path matches exploit titles and module names rather than CVEs. Set the same ceiling with the `CVE_LIMIT` environment variable if you would rather not repeat the flag.
+
 ## Examples
 
 ```
