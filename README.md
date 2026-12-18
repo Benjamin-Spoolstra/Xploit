@@ -1,2 +1,77 @@
 # Xploit
-Xploit maps a technology and version, a CVE ID, or a common vulnerability name to publicly known exploits. Stop wasting time looking for exploits and streamline your testing workflow.
+
+Maps a technology and version, a CVE ID, or a common vulnerability name to publicly known exploits. Stop wasting time looking for exploits and streamline your testing workflow with `Xploit`
+
+`xploit` collects CVE IDs from the CVE search API and from Vulners, then checks ExploitDB (through `searchsploit`) and your local Metasploit module database for exploits that match. It can also print a risk profile for a single CVE: description, bug type, CVSS, EPSS, and CISA KEV status. It queries public databases and reads your installed tooling. It does not download, compile, or run exploit code.
+
+## Requirements
+
+- `curl`, used in every mode.
+- `jq`, needed everywhere except the `searchsploit` fallback, which scrapes EDB-IDs from URLs instead.
+- `searchsploit` (ExploitDB), for `-s`.
+- Metasploit, for `-m`. Its module metadata database is written the first time you run `msfconsole`.
+- A Vulners API key, for `-r`, `-d`, and any common-name (`-n`) input.
+
+Let the script install the dependencies it knows how to fetch:
+
+```
+./xploit -i
+```
+
+This finds your package manager (apt, dnf, yum, pacman, zypper, or brew) and installs `curl`, `jq`, `git`, `searchsploit`, and Metasploit. Run `./xploit -u` later to upgrade the tools and refresh the exploit databases.
+
+To call it as `xploit` from anywhere, symlink it onto your `$PATH`:
+
+```
+sudo ln -s "$(readlink -f ./xploit)" /usr/local/bin/xploit
+```
+
+## Using a Vulners API key
+
+A key turns lets you access the features of resolving a common name to CVE IDs (`-r`), the per-CVE risk profile (`-d`), and common-name input (`-n`) in the search modes. Without a key the tool still runs against the CVE database for tech-and-version and CVE-ID lookups, and it skips the Vulners-backed features.
+
+Get a key from your Vulners account, then export it before running:
+
+```
+export VULNERS_API_KEY="your-key-here"
+```
+
+Add that line to your `~/.bashrc` or `~/.zshrc` so it survives new shells. The script reads the key from the environment and never writes it to disk.
+
+Once the key is set, auto mode queries both Vulners and the CVE database and merges the results. Without the key, auto mode falls back to the CVE database alone.
+
+## Modes
+
+| Flag | What it does |
+|---|---|
+| `-s "<input>"` | Find ExploitDB entries through searchsploit |
+| `-m "<input>"` | Find Metasploit modules |
+| `-r "<name>"` | Resolve a common name to CVE IDs (needs a key) |
+| `-d "<CVE>"` | Describe a CVE, with bug type, CVSS, EPSS, and CISA KEV (needs a key) |
+| `-i` | Install dependencies |
+| `-u` | Update dependencies and exploit databases |
+| `-h` | Show help |
+
+The input type is auto-detected by default. Pin it with one of these, combined with `-s` or `-m`:
+
+| Flag | Input is | Source |
+|---|---|---|
+| `-c` | a CVE ID | used directly, no search |
+| `-n` | a common name | Vulners (needs a key) |
+| `-t` | tech and version | CVE database |
+
+## Examples
+
+```
+xploit -s -t "apache 2.4.49"     # tech and version, via the CVE database
+xploit -m -n "eternalblue"       # common name, via Vulners
+xploit -s -c "CVE-2021-44228"    # a known CVE, straight to searchsploit
+xploit -r "Log4Shell"            # resolve a name to its CVE IDs
+xploit -d "CVE-2021-44228"       # full risk profile for one CVE
+```
+
+Resolve mode writes clean CVE IDs to stdout and sends status text to stderr, so you can pipe it into the other modes:
+
+```
+xploit -r "Log4Shell" | xargs -n1 xploit -d
+```
