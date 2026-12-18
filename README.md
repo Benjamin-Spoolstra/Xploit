@@ -4,6 +4,17 @@ Maps a technology and version, a CVE ID, or a common vulnerability name to publi
 
 `xploit` collects CVE IDs from the CVE search API and from Vulners, then checks ExploitDB (through `searchsploit`) and your local Metasploit module database for exploits that match. It can also print a risk profile for a single CVE: description, bug type, CVSS, EPSS, and CISA KEV status. It queries public databases and reads your installed tooling. It does not download, compile, or run exploit code.
 
+## Quick Install
+Run the below command sequence to install with Git:
+
+```
+git clone https://github.com/Benjamin-Spoolstra/Xploit
+cd Xploit
+chmod +x xploit.sh
+sudo ln -s "$(readlink -f ./xploit.sh)" /usr/local/bin/xploit
+xploit -h #help menu
+```
+
 ## Requirements
 
 - `curl`, used in every mode.
@@ -23,7 +34,7 @@ This finds your package manager (apt, dnf, yum, pacman, zypper, or brew) and ins
 To call it as `xploit` from anywhere, symlink it onto your `$PATH`:
 
 ```
-sudo ln -s "$(readlink -f ./xploit)" /usr/local/bin/xploit
+sudo ln -s "$(readlink -f ./xploit.sh)" /usr/local/bin/xploit
 ```
 
 ## Using a Vulners API key
