@@ -11,7 +11,15 @@ ABS_SELF="$(readlink -f "$0" 2>/dev/null || echo "$0")"
 CVE_API="https://search.cve.org/webSearch"
 VULNERS_API="https://vulners.com/api/v3/search/lucene/"   # name->CVE resolver (needs $VULNERS_API_KEY)
 VULNERS_ID_API="https://vulners.com/api/v3/search/id/"    # per-CVE detail lookup (describe mode)
-CVE_SIZE=10
+# Results per API request. Vulners caps this at 100/request (its documented max);
+# search.cve.org is requested at the same page size. Override via env.
+CVE_SIZE="${CVE_SIZE:-100}"
+# Total CVEs to pull across pages (Vulners paginates with `skip`; its hard window
+# is 10000 docs). Default keeps one page per source; raise it to dig deeper.
+CVE_MAX="${CVE_MAX:-100}"
+# Scratch file where fetch_cves records the CVE database's full match count, so the
+# main run can flag an over-broad query. Set at runtime (see the run section).
+CVE_TOTAL_FILE=""
 # Metasploit module metadata DB. Left empty so it is auto-detected at runtime
 # across distros/install methods (see find_msf_db). Export MSF_DB to force a path.
 MSF_DB="${MSF_DB:-}"
@@ -308,46 +316,120 @@ json_escape() {
     printf '%s' "$s"
 }
 
-# Query the CVE search API and emit a de-duplicated list of CVE IDs, in the order the API returned them.
-fetch_cves() {
-    local query="$1" payload
-    payload="{\"query\":\"$(json_escape "$query")\",\"size\":${CVE_SIZE}}"
+# Pull the first "key":"value" string out of a JSON blob without needing jq.
+# Used for light error reporting on the CVE path, which stays jq-free.
+json_grab() {
+    printf '%s' "$2" \
+        | grep -oE "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" \
+        | head -n1 \
+        | sed -E "s/^\"$1\"[[:space:]]*:[[:space:]]*\"//; s/\"$//"
+}
 
-    curl -s -X POST "$CVE_API" \
-        -H "Content-Type: application/json" \
-        --data "$payload" \
-    | grep -oE '"cveId"[[:space:]]*:[[:space:]]*"[^"]*"' \
-    | grep -oE 'CVE-[0-9]{4}-[0-9]+' \
-    | awk '!seen[$0]++'
+# Query the CVE search API and emit a de-duplicated list of CVE IDs, in the order the API returned them.
+# The endpoint is OpenSearch-backed: `size` is the page length and `from` is the
+# offset. Unknown body fields are rejected with an error object, and the response
+# carries resultsTotal so we know when to stop. Paging past from+size=10000 hits
+# the OpenSearch max_result_window, so we cap there.
+fetch_cves() {
+    local query="$1" payload resp ids id from=0 page added total
+    declare -A seen_ids=()
+
+    while [ "$from" -lt "$CVE_MAX" ] && [ "$from" -lt 10000 ]; do
+        page=$(( CVE_MAX - from )); [ "$page" -gt "$CVE_SIZE" ] && page="$CVE_SIZE"
+        [ "$page" -gt 100 ] && page=100
+        [ $(( from + page )) -gt 10000 ] && page=$(( 10000 - from ))
+        payload="{\"query\":\"$(json_escape "$query")\",\"size\":${page},\"from\":${from}}"
+
+        resp="$(curl -s -X POST "$CVE_API" \
+            -H "Content-Type: application/json" \
+            --data "$payload")"
+
+        # A rejected request comes back as [{"error":"...","message":"..."}] rather
+        # than results. The closing quote in the pattern keeps it from matching the
+        # normal "errors":[] field. Report the reason and stop.
+        if printf '%s' "$resp" | grep -q '"error"[[:space:]]*:'; then
+            warn "CVE API error: $(json_grab message "$resp")"
+            break
+        fi
+        # A query that parsed but failed server-side flips searchStatus off "ok".
+        if printf '%s' "$resp" | grep -q '"searchStatus"' \
+           && ! printf '%s' "$resp" | grep -q '"searchStatus"[[:space:]]*:[[:space:]]*"ok"'; then
+            warn "CVE API search failed for \"$query\"."
+            break
+        fi
+
+        ids="$(printf '%s' "$resp" \
+            | grep -oE '"cveId"[[:space:]]*:[[:space:]]*"[^"]*"' \
+            | grep -oE 'CVE-[0-9]{4}-[0-9]+')"
+        [ -n "$ids" ] || break
+
+        added=0
+        while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            if [ -z "${seen_ids[$id]:-}" ]; then
+                seen_ids[$id]=1
+                printf '%s\n' "$id"
+                added=$(( added + 1 ))
+            fi
+        done <<< "$ids"
+        [ "$added" -eq 0 ] && break
+
+        # resultsTotal is the full match count for the query. Once from+page reaches
+        # it there is nothing left to fetch. Stash it so the caller can tell the user
+        # when a term matched far more than CVE_MAX pulled.
+        total="$(printf '%s' "$resp" \
+            | grep -oE '"resultsTotal"[[:space:]]*:[[:space:]]*[0-9]+' \
+            | grep -oE '[0-9]+$' | head -n1)"
+        [ -n "$total" ] && [ -n "${CVE_TOTAL_FILE:-}" ] && printf '%s' "$total" > "$CVE_TOTAL_FILE"
+        [ -n "$total" ] && [ $(( from + page )) -ge "$total" ] && break
+
+        from=$(( from + page ))
+    done
 }
 
 # Resolve a common vulnerability name to CVE IDs via the Vulners Lucene API.
 fetch_vulners_cves() {
-    local query="$1" resp payload
+    local query="$1"
     [ -n "${VULNERS_API_KEY:-}" ] || return 0
     if [ "$HAVE_JQ" -ne 1 ]; then
         warn "jq required for Vulners name resolution - skipping (CVE search still runs)."
         return 0
     fi
 
-    payload="{\"query\":\"$(json_escape "$query")\",\"size\":${CVE_SIZE},\"fields\":[\"id\",\"title\",\"cvelist\"]}"
-    resp="$(curl -sS -XPOST "$VULNERS_API" \
-        -H "Content-Type: application/json" \
-        -H "X-Api-Key: ${VULNERS_API_KEY}" \
-        --data "$payload" 2>/dev/null)"
+    # Vulners returns at most maxSearchSize hits per request (100 on a standard
+    # key), so page through with `skip` up to CVE_MAX and the API's 10000-doc
+    # window. The same CVE shows up under several bulletins, so de-duplicate across
+    # all pages while keeping first-seen order.
+    local resp payload skip=0 page n cap=100 m
+    {
+        while [ "$skip" -lt "$CVE_MAX" ] && [ "$skip" -lt 10000 ]; do
+            page=$(( CVE_MAX - skip )); [ "$page" -gt "$CVE_SIZE" ] && page="$CVE_SIZE"
+            [ "$page" -gt "$cap" ] && page="$cap"
+            payload="{\"query\":\"$(json_escape "$query")\",\"size\":${page},\"skip\":${skip},\"fields\":[\"id\",\"title\",\"cvelist\"]}"
+            resp="$(curl -sS -XPOST "$VULNERS_API" \
+                -H "Content-Type: application/json" \
+                -H "X-Api-Key: ${VULNERS_API_KEY}" \
+                --data "$payload" 2>/dev/null)"
 
-    # Surface an API-level error (bad key, rate limit) without aborting the run.
-    if printf '%s' "$resp" | jq -e '.result? == "error"' >/dev/null 2>&1; then
-        warn "Vulners API error: $(printf '%s' "$resp" | jq -r '.data.error? // "unknown error"')"
-        return 0
-    fi
+            # A bad key, a rate limit, or a malformed query comes back as an error
+            # envelope. Say why and stop the run instead of looping on it.
+            if printf '%s' "$resp" | jq -e '.result? == "error"' >/dev/null 2>&1; then
+                warn "Vulners API error: $(printf '%s' "$resp" | jq -r '.data.error? // "unknown error"')"
+                break
+            fi
 
-    # Vulners returns the same CVE across multiple search hits. De-duplicate here,
-    # preserving order, so every caller of this function gets unique CVEs.
-    printf '%s' "$resp" \
-        | jq -r '.data.search[]?._source.cvelist[]?' 2>/dev/null \
-        | grep -oE 'CVE-[0-9]{4}-[0-9]+' \
-        | awk '!seen[$0]++'
+            # The server reports its own per-request ceiling. Honor it from here so a
+            # key capped below 100 still pages correctly.
+            m="$(printf '%s' "$resp" | jq -r '.data.maxSearchSize // empty' 2>/dev/null)"
+            [[ "$m" =~ ^[0-9]+$ ]] && [ "$m" -gt 0 ] && cap="$m"
+
+            n="$(printf '%s' "$resp" | jq -r '(.data.search // []) | length' 2>/dev/null)"
+            [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ] || break
+            printf '%s' "$resp" | jq -r '.data.search[]?._source.cvelist[]?' 2>/dev/null
+            [ "$n" -lt "$page" ] && break    # short page means the result set ran out
+            skip=$(( skip + page ))
+        done
+    } | grep -oE 'CVE-[0-9]{4}-[0-9]+' | awk '!seen[$0]++'
 }
 
 # Resolve names via Vulners (if a key is set)
@@ -393,6 +475,44 @@ metasploit_lookup() {
         | select(.value.references[]? | ascii_downcase | contains($cve))
         | .key
     ' "$MSF_DB" 2>/dev/null | awk '!seen[$0]++'
+}
+
+# The two lookups above map a known CVE to an exploit. A bare keyword such as "smb"
+# resolves to the newest few hundred CVEs, which almost never carry a public exploit
+# yet, so that path comes up empty on general terms. The two functions below search
+# the exploit sources by keyword instead, which is where "smb" turns up EternalBlue,
+# MS08-067 and the like. read -ra splits the query on whitespace without glob
+# expansion, and every token must match (AND), so "smb 1.0" still narrows.
+
+# Echo "EDB-ID<TAB>Title" for each ExploitDB entry matching the raw keyword(s).
+searchsploit_keyword() {
+    local -a terms; read -ra terms <<< "$1"
+    [ "${#terms[@]}" -gt 0 ] || return 0
+    if [ "$HAVE_JQ" -eq 1 ]; then
+        searchsploit "${terms[@]}" -j 2>/dev/null \
+            | jq -r '.RESULTS_EXPLOIT[]? | [.["EDB-ID"], .Title] | @tsv' 2>/dev/null \
+            | awk -F'\t' 'NF && !seen[$1]++'
+    else
+        # No jq, so scrape numeric IDs from the -w URL listing. Titles are lost here.
+        searchsploit "${terms[@]}" -w 2>/dev/null \
+            | grep -oE 'exploit-db\.com/exploits/[0-9]+' \
+            | grep -oE '[0-9]+$' | awk '!seen[$0]++'
+    fi
+}
+
+# Echo Metasploit module path(s) whose name, fullname or description contain every
+# keyword token. DB comes in on stdin so --args can take the tokens as positionals.
+metasploit_keyword() {
+    local -a toks; read -ra toks <<< "${1,,}"
+    [ "${#toks[@]}" -gt 0 ] || return 0
+    jq -r --args '
+        [ $ARGS.positional[] ] as $t
+        | to_entries[]
+        | ( .key + " " + (.value.name // "") + " " + (.value.description // "")
+            | ascii_downcase ) as $hay
+        | select( all($t[]; . as $w | $hay | contains($w)) )
+        | .key
+    ' "${toks[@]}" < "$MSF_DB" 2>/dev/null | awk 'NF && !seen[$0]++'
 }
 
 # Vulners describe, per-CVE detail (description, bug type, CVSS/EPSS/CISA KEV)
@@ -611,8 +731,11 @@ if [ "$MODE" = "resolve" ]; then
         printf '%s[-] No CVEs found for "%s".%s\n' "$C_YELLOW" "$QUERY" "$C_RESET" >&2
         exit 0
     fi
-    printf '%s\n' "${CVES[@]}"
-    printf '%s[+] %d CVE(s) resolved.%s\n' "$C_GREEN" "${#CVES[@]}" "$C_RESET" >&2
+    # Keep the 2 best matches; Vulners returns them in relevance order.
+    top=2; [ "${#CVES[@]}" -lt "$top" ] && top="${#CVES[@]}"
+    printf '%s\n' "${CVES[@]:0:top}"
+    printf '%s[+] %d CVE(s) resolved, showing top %d.%s\n' \
+        "$C_GREEN" "${#CVES[@]}" "$top" "$C_RESET" >&2
     exit 0
 fi
 
@@ -648,10 +771,58 @@ case "$INPUT_TYPE" in
           fi ;;
 esac
 
+# fetch_cves records the database's full match count here, so we can flag a query
+# that matched far more than CVE_MAX pulled.
+CVE_TOTAL_FILE="$(mktemp)"
+trap 'rm -f "$CVE_TOTAL_FILE"' EXIT
+
 mapfile -t CVES < <(resolve_cves "$QUERY")
 
+# Direct keyword search of the exploit source, run on the raw query. This is what
+# makes a general term work: it matches exploit titles and module names outright,
+# instead of leaning on the CVE path, whose newest-first results seldom carry a
+# public exploit. Skipped only when the input is already a CVE ID.
+kw_hits=0
+if [ "$INPUT_TYPE" != "cve" ]; then
+    if [ "$MODE" = "searchsploit" ]; then
+        mapfile -t KW < <(searchsploit_keyword "$QUERY")
+    else
+        mapfile -t KW < <(metasploit_keyword "$QUERY")
+    fi
+    if [ "${#KW[@]}" -gt 0 ]; then
+        printf '%s[+] Direct %s matches for "%s":%s\n' "$C_GREEN$C_BOLD" "$MODE" "$QUERY" "$C_RESET"
+        for item in "${KW[@]}"; do
+            [ -n "$item" ] || continue
+            if [ "$MODE" = "searchsploit" ]; then
+                id="${item%%$'\t'*}"; title="${item#*$'\t'}"
+                [ "$title" = "$item" ] && title=""
+                printf '      %sEDB-ID:%s %-7s %s%s%s\n' "$C_CYAN" "$C_RESET" "$id" "$C_DIM" "$title" "$C_RESET"
+            else
+                printf '      %smodule:%s %s\n' "$C_CYAN" "$C_RESET" "$item"
+            fi
+            kw_hits=$(( kw_hits + 1 ))
+        done
+        printf '\n'
+    fi
+fi
+
+# When the database matched many more CVEs than CVE_MAX pulled, the checked set is
+# only the newest slice. Say so and point at how to narrow or widen it.
+if [ "$INPUT_TYPE" != "cve" ] && [ -s "$CVE_TOTAL_FILE" ]; then
+    total_matched="$(cat "$CVE_TOTAL_FILE")"
+    if [[ "$total_matched" =~ ^[0-9]+$ ]] && [ "$total_matched" -gt "${#CVES[@]}" ]; then
+        printf '%s[!] "%s" matched %s CVEs in the database; only the newest %d were checked.%s\n' \
+            "$C_YELLOW" "$QUERY" "$total_matched" "${#CVES[@]}" "$C_RESET"
+        printf '%s    Add a version to narrow it, or raise CVE_MAX to check more.%s\n\n' \
+            "$C_DIM" "$C_RESET"
+    fi
+fi
+
 if [ "${#CVES[@]}" -eq 0 ]; then
-    printf '%s[-] No CVE IDs returned by the search API for that query.%s\n' "$C_YELLOW" "$C_RESET"
+    [ "$kw_hits" -eq 0 ] && printf '%s[-] No CVE IDs or direct matches for that query.%s\n' "$C_YELLOW" "$C_RESET"
+    printf '\n%s----------------------------------------%s\n' "$C_BOLD" "$C_RESET"
+    printf '%s[*] Summary:%s 0 CVE(s) checked | %s%d direct keyword match(es)%s\n' \
+        "$C_BOLD" "$C_RESET" "$C_GREEN" "$kw_hits" "$C_RESET"
     exit 0
 fi
 
@@ -679,8 +850,7 @@ for cve in "${CVES[@]}"; do
             fi
         done
     else
-        # Omit per-CVE "no results" lines to keep output clean. Only the
-        # running total is reported in the summary below.
+        # One quiet per-CVE miss. Only the running total lands in the summary.
         no_results=$((no_results + 1))
     fi
 done
@@ -692,3 +862,5 @@ printf '%s[*] Summary:%s %d CVE(s) checked | %s%d with exploits%s | %s%d with no
     "${#CVES[@]}" \
     "$C_GREEN" "$hits" "$C_RESET" \
     "$C_YELLOW" "$no_results" "$C_RESET"
+[ "$INPUT_TYPE" != "cve" ] && printf '%s[*] Direct keyword matches:%s %s%d%s\n' \
+    "$C_BOLD" "$C_RESET" "$C_GREEN" "$kw_hits" "$C_RESET"
