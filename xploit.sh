@@ -690,7 +690,7 @@ if [ -n "$CVE_LIMIT" ]; then
     case "$CVE_LIMIT" in
         ''|*[!0-9]*) die "result cap (-l) must be a whole number >= 2 (got: $CVE_LIMIT)" ;;
     esac
-    [ "$CVE_LIMIT" -ge 2 ] || die "result cap (-l) must be at least 2 (got: $CVE_LIMIT)"
+    [ "$CVE_LIMIT" -ge 1 ] || die "result cap (-l) must be at least 1 (got: $CVE_LIMIT)"
 fi
 
 # -i and -u are standalone actions that run and exit, no query needed.
