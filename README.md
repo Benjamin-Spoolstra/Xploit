@@ -1,5 +1,7 @@
 # Xploit
 
+<img width="839" height="641" alt="Screenshot 2026-12-18 100608" src="https://github.com/user-attachments/assets/b75b1c3b-7331-4a76-9f32-d10d7c5d415c" />
+
 Maps a technology and version, a CVE ID, or a common vulnerability name to publicly known exploits. Stop wasting time looking for exploits and streamline your testing workflow with `Xploit`
 
 `xploit` collects CVE IDs from the CVE search API and from Vulners, then checks ExploitDB (through `searchsploit`) and your local Metasploit module database for exploits that match. It can also print a risk profile for a single CVE: description, bug type, CVSS, EPSS, and CISA KEV status. It queries public databases and reads your installed tooling. It does not download, compile, or run exploit code.
@@ -26,7 +28,7 @@ xploit -h
 Let the script install the dependencies it knows how to fetch:
 
 ```
-./xploit -i
+xploit -i
 ```
 
 This finds your package manager (apt, dnf, yum, pacman, zypper, or brew) and installs `curl`, `jq`, `git`, `searchsploit`, and Metasploit. Run `./xploit -u` later to upgrade the tools and refresh the exploit databases.
