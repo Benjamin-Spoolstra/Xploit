@@ -73,7 +73,7 @@ The input type is auto-detected by default. Pin it with one of these, combined w
 | `-n` | a common name | Vulners (needs a key) |
 | `-t` | tech and version | CVE database |
 
-## Capping the number of results
+## Capping the Number of Results
 
 By default, resolve mode (`-r`) prints the 2 best-matching CVEs, and the other modes work through every CVE the lookup returned, up to `CVE_MAX`. Pass `-l N` to set your own ceiling on how many CVE results the tool acts on. `N` has to be 2 or more, since 2 is the resolve default and the smallest set worth keeping.
 
