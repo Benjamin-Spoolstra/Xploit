@@ -12,7 +12,7 @@ git clone https://github.com/Benjamin-Spoolstra/Xploit
 cd Xploit
 chmod +x xploit.sh
 sudo ln -s "$(readlink -f ./xploit.sh)" /usr/local/bin/xploit
-xploit -h #help menu
+xploit -h
 ```
 
 ## Requirements
