@@ -72,9 +72,20 @@ You can use the `-g` flag to specify a search for a verified Github exploit scri
 You can use the `-r` flag to specify a reverse lookup for a CVE ID that matches the specified common vulnerability name or software. Results are returned based on relevancy, so the top results are the most relevant. I recommend using the `-l` flag to filter results for only the top ones so you get the best results.
 
 ### Common Vulnerability Name Example
-<img width="664" height="680" alt="Screenshot 2026-12-18 163830" src="https://github.com/user-attachments/assets/f4641e16-861a-45c5-b02a-58985dd5f877" />
+<img width="331" height="197" alt="Screenshot 2026-12-18 164832" src="https://github.com/user-attachments/assets/8c17952d-4080-47c4-8939-9af8ee8b5019" />
 
 ### Software Example
 <img width="362" height="195" alt="Screenshot 2026-12-18 172636" src="https://github.com/user-attachments/assets/f86afad8-1456-4c55-8bd4-1644961208c1" />
+
+</details>
+
+## Use Case 7 - Fetching CVE Details
+<details>
+<summary>Click to expand</summary>
+
+You can use the `-d` flag to initiate a CVE lookup based on a CVE ID. The tool will return results including the CVSS score, bug type, CWE category, and a CISA KEV rating for the CVE that confirms if the vulnerability is being actively exploited.
+
+### CVE Example
+<img width="574" height="486" alt="Screenshot 2026-12-18 164904" src="https://github.com/user-attachments/assets/06780917-9263-4e7f-81dc-d6e31a6eb352" />
 
 </details>
