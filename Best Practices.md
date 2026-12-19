@@ -42,3 +42,39 @@ You can use the `-c` flag to specify a CVE ID (e.g. CVE-YEAR-ENTRY) to search fo
 <img width="578" height="303" alt="Screenshot 2026-12-18 165123" src="https://github.com/user-attachments/assets/160bbd06-bcb8-41c6-bbc5-7a196941a51b" />
 
 </details>
+
+## Use Case 4 - Resolving CVE IDs to Nuclei Templates
+<details>
+<summary>Click to expand</summary>
+
+You can use the `-y` flag to specify a search for a local Nuclei template that matches a specified CVE, or a supported common name or software. 
+
+### Nuclei Example
+<img width="670" height="236" alt="Screenshot 2026-12-18 163733" src="https://github.com/user-attachments/assets/f4e9fc44-a4ff-4994-a974-b0fa53cddcb4" />
+
+</details>
+
+## Use Case 5 - Resolving CVE IDs to Github Exploits
+<details>
+<summary>Click to expand</summary>
+
+You can use the `-g` flag to specify a search for a verified Github exploit script that matches a specified CVE, or a supported common name or software. 
+
+### Github Example
+<img width="664" height="680" alt="Screenshot 2026-12-18 163830" src="https://github.com/user-attachments/assets/f4641e16-861a-45c5-b02a-58985dd5f877" />
+
+</details>
+
+## Use Case 6 - Resolving Common Vulnerability Names & Software to CVE IDs
+<details>
+<summary>Click to expand</summary>
+
+You can use the `-r` flag to specify a reverse lookup for a CVE ID that matches the specified common vulnerability name or software. Results are filtered by relevancy so the top results are most relevant and decrease as you go down. That is why I recommend using the `-l` flag to filter results for only the top ones. 
+
+### Common Vulnerability Name Example
+<img width="664" height="680" alt="Screenshot 2026-12-18 163830" src="https://github.com/user-attachments/assets/f4641e16-861a-45c5-b02a-58985dd5f877" />
+
+### Software Example
+<img width="362" height="195" alt="Screenshot 2026-12-18 172636" src="https://github.com/user-attachments/assets/f86afad8-1456-4c55-8bd4-1644961208c1" />
+
+</details>
