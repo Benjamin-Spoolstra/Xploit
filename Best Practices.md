@@ -69,7 +69,7 @@ You can use the `-g` flag to specify a search for a verified Github exploit scri
 <details>
 <summary>Click to expand</summary>
 
-You can use the `-r` flag to specify a reverse lookup for a CVE ID that matches the specified common vulnerability name or software. Results are filtered by relevancy so the top results are most relevant and decrease as you go down. That is why I recommend using the `-l` flag to filter results for only the top ones. 
+You can use the `-r` flag to specify a reverse lookup for a CVE ID that matches the specified common vulnerability name or software. Results are returned based on relevancy, so the top results are the most relevant. I recommend using the `-l` flag to filter results for only the top ones so you get the best results.
 
 ### Common Vulnerability Name Example
 <img width="664" height="680" alt="Screenshot 2026-12-18 163830" src="https://github.com/user-attachments/assets/f4641e16-861a-45c5-b02a-58985dd5f877" />
