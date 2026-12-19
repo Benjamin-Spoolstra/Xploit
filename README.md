@@ -1,6 +1,6 @@
 # Xploit
 
-Maps a technology and version, a CVE ID, or a common vulnerability name to publicly known exploits. Stop wasting time looking for exploits and streamline your testing workflow with `Xploit`
+Maps a technology and version, a CVE ID, or a common vulnerability name to publicly known exploits. Stop wasting time looking for exploits and streamline your testing workflow with `Xploit`.
 
 `xploit` collects CVE IDs from the CVE search API and from Vulners, then checks ExploitDB (through `searchsploit`) and your local Metasploit module database for exploits that match. It can also print a risk profile for a single CVE covering description, bug type, CVSS, EPSS, and CISA KEV status. Two more modes round out the workflow. `-g` returns the SploitHound-vetted GitHub PoC for a CVE, the one Vulners has already checked for fake exploits and hidden malware. `-y` finds the Nuclei detection template for a CVE in the templates you already have on disk, so you can scan for the bug instead of only finding code for it.
 
