@@ -14,6 +14,7 @@ You can use the `-t` flag to specify a piece of software along with its version 
 <img width="581" height="317" alt="Screenshot 2026-12-18 165847" src="https://github.com/user-attachments/assets/84db42f5-bbb6-4aa2-b7dc-9b472dcfb9e3" />
 
 </details>
+
 ## Use Case 2 - Resolving Common Vulnerability Names to Know Exploits 
 <details>
 <summary>Click to expand</summary>
